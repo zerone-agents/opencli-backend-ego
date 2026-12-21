@@ -22,6 +22,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
+      # npm 10 can run the linked OpenCLI package's prepare hook despite --ignore-scripts.
+      - name: Pin npm for local file dependencies
+        env:
+          NPM_VERSION: '11.21.3'
+        run: |
+          npm install --global "npm@$NPM_VERSION" --ignore-scripts --no-audit --no-fund
+          test "$(npm --version)" = "$NPM_VERSION"
       - name: Build pinned v1 host
         working-directory: OpenCLI
         run: npm ci --ignore-scripts && npm run build
