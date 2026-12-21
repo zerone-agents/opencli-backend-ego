@@ -178,6 +178,18 @@ describe('Ego browser backend', () => {
     expect(task.finish).toHaveBeenCalledTimes(['tabs', 'unresolved'].includes(mode) ? 1 : 0);
   });
 
+  it('scopes domain records inside Ego and applies host and path rules for URLs', async () => {
+    const ego = await new EgoBridge().connect({ session: 'cookies' });
+    const root = { name: 'test', value: 'sample', domain: 'example.org', path: '/' };
+    const child = { ...root, domain: 'www.example.org' };
+    const app = { ...root, path: '/app' };
+    const cookies = [root, child, app, { ...root, domain: 'notexample.org' }];
+    page.cdp.mockResolvedValueOnce({ cookies }).mockResolvedValueOnce({ cookies });
+    expect(await ego.getCookies({ domain: '.Example.org' })).toEqual([root, child, app]);
+    expect(await vi.mocked(runEgo).mock.results.at(-1)?.value).toEqual([root, child, app]);
+    expect(await ego.getCookies({ url: 'https://example.org/application' })).toEqual([root]);
+  });
+
   it('keeps page exceptions out of diagnostics', async () => {
     const ego = await new EgoBridge().connect({ session: 'errors' });
     page.cdp.mockResolvedValueOnce({ exceptionDetails: { exception: { description: 'PRIVATE_PAGE' } } });

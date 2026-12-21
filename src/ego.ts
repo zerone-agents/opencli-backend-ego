@@ -161,9 +161,21 @@ export class EgoPage extends CDPBasePage {
   }
 
   protected async readCookies(options: CookieScope): Promise<unknown> {
-    const url = options.url ?? (options.domain ? `https://${options.domain.replace(/^\./, '')}/` : undefined);
-    const result = await this.cdp('Network.getCookies', url ? { urls: [url] } : {});
-    return isRecord(result) ? result.cookies : undefined;
+    if (options.url) {
+      const result = await this.cdp('Network.getCookies', { urls: [options.url] });
+      return isRecord(result) ? result.cookies : undefined;
+    }
+    // A root URL would omit child hosts and non-root paths. Filter inside
+    // the SDK process so unrelated records never cross the transport.
+    const domain = options.domain?.replace(/^\./, '').toLowerCase();
+    if (!domain) throw new ConfigError('A cookie domain is required.');
+    return this.run(`
+      const result = await dispatch(page => page.cdp('Storage.getCookies', {}, { timeout: input.timeout }));
+      return result.cookies.filter(cookie => {
+        const host = cookie.domain.replace(/^\\./, '').toLowerCase();
+        return host === input.domain || host.endsWith('.' + input.domain);
+      });
+    `, { domain, timeout: Math.max(1, roundBudget() - 500) }, this.currentTarget());
   }
 
   async getCurrentUrl(): Promise<string> {
