@@ -1,0 +1,5 @@
+opencli-backend-ego
+Adapted from jackwener/OpenCLI PR #2800 by VicoHu, revision 52e5fce (Apache-2.0).
+https://github.com/jackwener/OpenCLI/pull/2800
+Changes include external provider v1 integration, macOS stdin handling, shared
+cookie validation, command timeout handling, packaging and tests.

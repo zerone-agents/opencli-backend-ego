@@ -11,14 +11,14 @@
 
 ## 提交信息
 
-采用 Conventional Commits 格式 `type(scope): summary`。标题用英文祈使句，省略句末句号。跨模块变更可省略括号及范围。范围选稳定的模块名，如 `mcp`、`backend`、`bilibili`。
+采用 Conventional Commits 格式 `type(scope): summary`。标题用英文祈使句，省略句末句号。跨模块变更可省略括号及范围。范围选稳定的模块名，如 `backend`、`transport`、`skill`。
 
 按主要意图选类型。新增能力用 `feat`，修复用 `fix`，保持行为的重构用 `refactor`，单独补测试用 `test`，文档用 `docs`，构建和持续集成分别用 `build`、`ci`。
 
 ```text
 fix(backend): release pages created after cancellation
-test(mcp): cover revoked access after tool discovery
-docs: describe the standalone stdio acceptance flow
+test(backend): reject page actions after user takeover
+docs: describe the external provider smoke test
 ```
 
 破坏兼容性时在冒号前加 `!`，并在正文后的 `BREAKING CHANGE:` 段落说明旧行为、影响和迁移步骤。

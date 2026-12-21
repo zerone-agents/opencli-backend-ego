@@ -1,6 +1,6 @@
-# ego-browser-mcp
+# opencli-backend-ego
 
-- 设计、实现或审查服务时，先读 [README](README.md) 确认范围和验收流程，再按[代码规范](docs/agents/coding.md)检查协议、适配器和任务生命周期。
+- 设计、实现或审查后端时，先读 [README](README.md) 确认范围和验收流程，再按[代码规范](docs/agents/coding.md)检查协议、适配器和任务生命周期。
 - 修改行为、修复缺陷、升级依赖或验证交付时，按[测试规范](docs/agents/testing.md)选择用例并记录证据。
 - 拆分提交、编写提交信息、推送或准备 PR 时，按[提交规范](docs/agents/commits.md)检查变更范围和授权。
 

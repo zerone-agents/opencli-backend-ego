@@ -1,0 +1,126 @@
+// Adapted from jackwener/OpenCLI PR #2800 by VicoHu (52e5fce, Apache-2.0).
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import Provider from '../src/ego.js';
+import { EgoBridge } from '../src/ego.js';
+import { runEgo } from '../src/ego-transport.js';
+
+vi.mock('../src/ego-transport.js');
+
+const personalTab = { label: 'p1', targetId: 'manual', openedBy: 'unknown', active: true, url: 'https://personal.example' };
+const agentTab = { label: 'p2', targetId: 'agent', openedBy: 'agent', active: false, url: 'about:blank' };
+
+describe('Ego browser backend', () => {
+  const page = {
+    goto: vi.fn(),
+    waitForFunction: vi.fn(),
+    url: vi.fn(() => agentTab.url),
+    evaluate: vi.fn(),
+    cdp: vi.fn(),
+    close: vi.fn(),
+  };
+  const task = {
+    spaceId: 41,
+    ownership: 'agent',
+    tabs: vi.fn(() => [personalTab, agentTab]),
+    page: vi.fn(() => page),
+    finish: vi.fn(),
+  };
+  const taskSpace = vi.fn(() => task);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    task.ownership = 'agent';
+    vi.mocked(runEgo).mockImplementation((body, input) =>
+      new Function('input', 'taskSpace', `return (async () => { ${body} })();`)(input, taskSpace));
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('exports a v1 provider with prototype methods', () => {
+    expect(Provider).toBe(EgoBridge);
+    expect(Provider.apiVersion).toBe(1);
+    expect(Provider.prototype.connect).toBeTypeOf('function');
+    expect(Provider.prototype.close).toBeTypeOf('function');
+  });
+
+  it('rejects unsupported routing before starting Ego', async () => {
+    const provider = new Provider();
+    await expect(provider.connect({session: 't', contextId: 'wrong'})).rejects.toThrow(/profile/);
+    await expect(provider.connect({session: 't', siteSession: 'persistent'})).rejects.toThrow(/Persistent/);
+    expect(runEgo).not.toHaveBeenCalled();
+  });
+
+  it('shares the host command budget and rejects dispatch after expiry', async () => {
+    const root = import.meta.resolve('@jackwener/opencli/errors');
+    const { withBrowserCommand, browserCommandScope } =
+      await import(new URL('browser/command-scope.js', root).href);
+    await withBrowserCommand(async () => {
+      const scope = browserCommandScope();
+      scope.timeout = 3;
+      const bridge = new Provider();
+      const page = await bridge.connect({ session: 'budget', timeout: 10 });
+      expect(vi.mocked(runEgo).mock.calls[0][2]).toBe(3000);
+      scope.expired = true;
+      await expect(page.tabs()).rejects.toThrow(/adapter finished/);
+      expect(runEgo).toHaveBeenCalledTimes(1);
+      await bridge.close();
+      expect(task.finish).not.toHaveBeenCalled();
+    });
+  });
+
+  it('uses the agent Page inside the resolved Space, rejecting unmanaged tabs', async () => {
+    const bridge = new EgoBridge();
+    const ego = await bridge.connect({ session: 'research', surface: 'browser' });
+    expect(taskSpace).toHaveBeenCalledWith(expect.stringContaining('OpenCLI browser:research'));
+    expect(ego.getActivePage()).toBe('agent');
+    expect(await ego.tabs()).toEqual([{ page: 'agent', url: 'about:blank', active: false, title: undefined }]);
+    await expect(ego.closeTab('manual')).rejects.toThrow(/no longer in this OpenCLI Space/);
+    expect(page.close).not.toHaveBeenCalled();
+    await ego.goto('https://example.com', { waitUntil: 'none' });
+    expect(taskSpace).toHaveBeenLastCalledWith(41);
+    expect(task.page).toHaveBeenLastCalledWith('p2');
+    expect(page.goto).toHaveBeenCalledWith('https://example.com', { waitUntil: 'commit' });
+    await ego.closeWindow();
+    expect(task.finish).toHaveBeenCalledWith({ keep: [] });
+    await expect(ego.tabs()).rejects.toThrow(/connection is closed/);
+  });
+
+  it('waits for a readable document by default and honors explicit load', async () => {
+    const ego = await new EgoBridge().connect({ session: 'navigation' });
+    await ego.goto('https://example.org/');
+    expect(page.goto).toHaveBeenCalledWith('https://example.org/', { waitUntil: 'commit' });
+    expect(page.waitForFunction).toHaveBeenCalledOnce();
+    expect(page.evaluate).toHaveBeenCalledOnce();
+    await ego.goto('https://example.org/full', { waitUntil: 'load' });
+    expect(page.goto).toHaveBeenLastCalledWith('https://example.org/full', { waitUntil: 'load' });
+    expect(page.waitForFunction).toHaveBeenCalledOnce();
+  });
+
+  it('fails closed when a user takes control during a command sequence', async () => {
+    const ego = await new EgoBridge().connect({ session: 'research' });
+    task.ownership = 'user';
+    await expect(ego.goto('https://example.com')).rejects.toThrow(/agent-owned Ego Space/);
+    await expect(ego.closeWindow()).rejects.toThrow(/agent-owned Ego Space/);
+    expect(page.goto).not.toHaveBeenCalled();
+    expect(task.finish).not.toHaveBeenCalled();
+  });
+
+  it('delegates URL filtering to the shared page implementation', async () => {
+    const ego = await new EgoBridge().connect({ session: 'research' });
+    const cookie = { name: 'test', value: 'sample', domain: 'example.org', path: '/' };
+    page.cdp.mockResolvedValueOnce({ cookies: [cookie, { ...cookie, domain: 'other.example' }] });
+    expect(await ego.getCookies({ url: 'https://example.org/' })).toEqual([cookie]);
+    expect(page.cdp).toHaveBeenCalledWith('Network.getCookies', { urls: ['https://example.org/'] }, expect.anything());
+  });
+
+  it('passes Unicode arguments to page-scoped CDP and evaluates a write only once', async () => {
+    const ego = await new EgoBridge().connect({ session: 'research' });
+    page.cdp.mockResolvedValueOnce({ result: { value: '小红书' } });
+    expect(await ego.evaluate((value: string) => value, '小红书')).toBe('小红书');
+    expect(page.cdp).toHaveBeenLastCalledWith('Runtime.evaluate',
+      { expression: expect.stringContaining('小红书'), awaitPromise: true, returnByValue: true }, { timeout: expect.any(Number) });
+    page.cdp.mockRejectedValueOnce(new Error('unknown outcome'));
+    await expect(ego.evaluateOnce('submit()')).rejects.toThrow(/unknown outcome/);
+    expect(page.cdp).toHaveBeenCalledTimes(2);
+  });
+});
