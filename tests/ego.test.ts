@@ -23,15 +23,19 @@ describe('Ego browser backend', () => {
     ownership: 'agent',
     tabs: vi.fn(() => [personalTab, agentTab]),
     page: vi.fn(() => page),
+    newPage: vi.fn(() => ({ label: 'p3' })),
     finish: vi.fn(),
   };
   const taskSpace = vi.fn(() => task);
+
+  const listTaskSpaces = vi.fn(() => [{ id: task.spaceId, ownership: task.ownership }]);
 
   beforeEach(() => {
     vi.clearAllMocks();
     task.ownership = 'agent';
     vi.mocked(runEgo).mockImplementation((body, input) =>
-      new Function('input', 'taskSpace', `return (async () => { ${body} })();`)(input, taskSpace));
+      new Function('input', 'taskSpace', 'listTaskSpaces',
+        `return (async () => { ${body} })();`)(input, taskSpace, listTaskSpaces));
   });
 
   afterEach(() => vi.unstubAllEnvs());
@@ -103,6 +107,57 @@ describe('Ego browser backend', () => {
     await expect(ego.closeWindow()).rejects.toThrow(/agent-owned Ego Space/);
     expect(page.goto).not.toHaveBeenCalled();
     expect(task.finish).not.toHaveBeenCalled();
+  });
+
+  it('checks live ownership after url even when the handle is stale', async () => {
+    const ego = await new EgoBridge().connect({ session: 'navigation' });
+    page.url.mockImplementationOnce(() => {
+      listTaskSpaces.mockReturnValueOnce([{ id: task.spaceId, ownership: 'user' }]);
+      return agentTab.url;
+    });
+    await expect(ego.goto('https://example.org')).rejects.toMatchObject({ code: 'EGO_CONTROL' });
+    expect(page.goto).not.toHaveBeenCalled();
+  });
+
+  it('rejects a target that changed ownership after url', async () => {
+    const ego = await new EgoBridge().connect({ session: 'navigation' });
+    page.url.mockImplementationOnce(() => {
+      task.tabs.mockReturnValueOnce([{ ...agentTab, openedBy: 'user' }]);
+      return agentTab.url;
+    });
+    await expect(ego.goto('https://example.org')).rejects.toThrow(/no longer/);
+    expect(page.goto).not.toHaveBeenCalled();
+  });
+
+  it('stops settling after takeover during document readiness', async () => {
+    const ego = await new EgoBridge().connect({ session: 'navigation' });
+    page.waitForFunction.mockImplementationOnce(() => { task.ownership = 'user'; });
+    await expect(ego.goto('https://example.org')).rejects.toMatchObject({ code: 'EGO_CONTROL' });
+    expect(page.evaluate).not.toHaveBeenCalled();
+  });
+
+  it('stops capture after takeover during layout measurement', async () => {
+    const ego = await new EgoBridge().connect({ session: 'capture' });
+    page.cdp.mockImplementationOnce(() => {
+      task.ownership = 'user';
+      return { cssContentSize: { width: 30, height: 20 } };
+    });
+    await expect(ego.screenshot({ fullPage: true })).rejects.toMatchObject({ code: 'EGO_CONTROL' });
+    expect(page.cdp).toHaveBeenCalledOnce();
+  });
+
+  it.each([true, false])('guards tab cleanup and focus restoration, takeover=%s', async takeover => {
+    const ego = await new EgoBridge().connect({ session: 'tab' });
+    const tabs = [agentTab, { ...agentTab, label: 'p3', targetId: 'new' }];
+    task.tabs.mockReturnValueOnce(tabs).mockReturnValueOnce(tabs);
+    page.goto.mockImplementationOnce(() => {
+      if (takeover) listTaskSpaces.mockReturnValueOnce([{ id: task.spaceId, ownership: 'user' }]);
+      else task.tabs.mockReturnValueOnce(tabs);
+      throw new Error('navigation failed');
+    });
+    await expect(ego.newTab('https://example.org')).rejects.toThrow(/navigation failed/);
+    expect(page.close).toHaveBeenCalledTimes(takeover ? 0 : 1);
+    expect(page.evaluate).toHaveBeenCalledTimes(takeover ? 0 : 1);
   });
 
   it('delegates URL filtering to the shared page implementation', async () => {

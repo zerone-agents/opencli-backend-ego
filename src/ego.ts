@@ -14,25 +14,39 @@ interface EgoTab {
   active: boolean;
 }
 
+// A TaskSpace handle can outlive its ownership. Recheck the live space and
+// resolve target IDs on each dispatch, including recovery and cleanup actions.
 const spaceScript = `
-if (typeof taskSpace !== 'function') throw new Error('Ego Lite SDK with taskSpace() is required');
 const task = await taskSpace(input.space);
-if (task.ownership !== 'agent') {
-  throw new Error('OpenCLI requires an agent-owned Ego Space');
+let stopped = false;
+function assertControl(liveOwner = task.ownership) {
+  if (stopped || task.ownership !== 'agent' || liveOwner !== 'agent') {
+    stopped = true;
+    throw Object.assign(new Error('OpenCLI requires an agent-owned Ego Space'), { code: 'EGO_CONTROL' });
+  }
 }
+async function controlled(action) {
+  assertControl();
+  const current = (await listTaskSpaces()).find(s => s.id === task.spaceId);
+  assertControl(current?.ownership ?? null);
+  return action();
+}
+assertControl();
 `;
 
-// Use Ego's permanent labels to operate on pages, but expose target IDs to OpenCLI.
-// Looking up the ID inside the Space prevents a stale ID from reaching another tab.
 const tabsScript = `
-const tabs = (await task.tabs()).filter(tab => tab.label && tab.openedBy === 'agent');
+async function ownedTabs() {
+  const tabs = await controlled(() => task.tabs());
+  assertControl();
+  return tabs.filter(tab => tab.label && tab.targetId && tab.openedBy === 'agent');
+}
 const describeTab = ({ targetId, title, url, active }) => ({ page: targetId, title, url, active });
-`;
-
-const pageScript = `
-const tab = tabs.find(tab => tab.targetId === input.target);
-if (!tab) throw new Error('The target tab is no longer in this OpenCLI Space');
-const page = task.page(tab.label);
+async function onPage(target, action) {
+  const tab = (await ownedTabs()).find(tab => tab.targetId === target);
+  if (!tab) throw new Error('The target tab is no longer in this OpenCLI Space');
+  return controlled(() => action(task.page(tab.label)));
+}
+const dispatch = action => onPage(input.target, action);
 `;
 
 export class EgoBridge implements IBrowserFactory {
@@ -55,10 +69,11 @@ export class EgoBridge implements IBrowserFactory {
     const suffix = createHash('sha256').update(key).digest('hex').slice(0, 16);
     const name = `OpenCLI ${key.slice(0, 48)} ${suffix}`;
     const { spaceId, tab } = await runEgo<{ spaceId: number; tab: EgoTab }>(spaceScript + tabsScript + `
+      const tabs = await ownedTabs();
       let tab = tabs.find(tab => tab.active) ?? tabs[0];
       if (!tab) {
-        const created = await task.newPage();
-        tab = (await task.tabs()).find(tab => tab.label === created.label && tab.openedBy === 'agent');
+        const created = await controlled(() => task.newPage());
+        tab = (await ownedTabs()).find(tab => tab.label === created.label);
       }
       if (!tab) throw new Error('Could not resolve an agent-owned Page in the Ego Space');
       return { spaceId: task.spaceId, tab: describeTab(tab) };
@@ -87,7 +102,7 @@ export class EgoPage extends CDPBasePage {
   private run<T>(body: string, input: Record<string, unknown> = {}, target?: string): Promise<T> {
     const operation = this.pending.then(() => {
       if (this.closed) throw new CommandExecutionError('The Ego Space connection is closed.');
-      return runEgo<T>(spaceScript + tabsScript + (target ? pageScript : '') + body,
+      return runEgo<T>(spaceScript + tabsScript + body,
         { ...input, space: this.space, target }, roundBudget());
     });
     this.pending = operation.catch(() => {});
@@ -109,11 +124,14 @@ export class EgoPage extends CDPBasePage {
     const settle = options?.waitUntil !== 'none' && settleMs > 0
       ? waitForDomStableJs(settleMs, Math.min(500, settleMs)) : undefined;
     await this.run(`
-      if (await page.url() !== input.url) await page.goto(input.url, { waitUntil: input.waitUntil });
-      if (input.waitForDocument) {
-        await page.waitForFunction(() => document.readyState !== 'loading', undefined, { timeout: input.timeout });
+      if (await dispatch(page => page.url()) !== input.url) {
+        await dispatch(page => page.goto(input.url, { waitUntil: input.waitUntil }));
       }
-      if (input.settle) await page.evaluate(input.settle);
+      if (input.waitForDocument) {
+        await dispatch(page => page.waitForFunction(() => document.readyState !== 'loading',
+          undefined, { timeout: input.timeout }));
+      }
+      if (input.settle) await dispatch(page => page.evaluate(input.settle));
     `, { url, waitUntil, waitForDocument, settle, timeout: Math.max(1, roundBudget() - 500) }, this.currentTarget());
   }
 
@@ -144,7 +162,7 @@ export class EgoPage extends CDPBasePage {
   }
 
   async getCurrentUrl(): Promise<string> {
-    return this.run('return await page.url();', {}, this.currentTarget());
+    return this.run('return await dispatch(page => page.url());', {}, this.currentTarget());
   }
 
   getActivePage(): string | undefined {
@@ -156,23 +174,24 @@ export class EgoPage extends CDPBasePage {
   }
 
   async tabs(): Promise<EgoTab[]> {
-    return this.run('return tabs.map(describeTab);');
+    return this.run('return (await ownedTabs()).map(describeTab);');
   }
 
   async newTab(url?: string): Promise<string> {
     return this.run(`
-      const created = await task.newPage();
+      const created = await controlled(() => task.newPage());
+      let target;
       try {
-        if (input.url) await created.goto(input.url);
-        const tab = (await task.tabs()).find(tab => tab.label === created.label && tab.openedBy === 'agent');
+        const tab = (await ownedTabs()).find(tab => tab.label === created.label);
         if (!tab) throw new Error('The new Ego tab could not be resolved');
-        return tab.targetId;
+        target = tab.targetId;
+        if (input.url) await onPage(target, page => page.goto(input.url));
+        return target;
       } catch (error) {
-        await created.close().catch(() => {});
+        if (target) await onPage(target, page => page.close()).catch(() => {});
         throw error;
       } finally {
-        const previous = tabs.find(tab => tab.targetId === input.previous);
-        if (previous) await task.page(previous.label).evaluate('true').catch(() => {});
+        if (input.previous) await onPage(input.previous, page => page.evaluate('true')).catch(() => {});
       }
     `, { url, previous: this.activePage });
   }
@@ -180,14 +199,14 @@ export class EgoPage extends CDPBasePage {
   async selectTab(target: number | string): Promise<void> {
     const tab = typeof target === 'number' ? (await this.tabs())[target]?.page : target;
     if (!tab) throw new CommandExecutionError('Ego tab not found.');
-    await this.run('await page.evaluate("true");', {}, tab);
+    await this.run('await dispatch(page => page.evaluate("true"));', {}, tab);
     this.setActivePage(tab);
   }
 
   async closeTab(target?: number | string): Promise<void> {
     const tab = typeof target === 'number' ? (await this.tabs())[target]?.page : target ?? this.currentTarget();
     if (!tab) throw new CommandExecutionError('Ego tab not found.');
-    await this.run('await page.close();', {}, tab);
+    await this.run('await dispatch(page => page.close());', {}, tab);
     if (this.activePage === tab) this.setActivePage();
   }
 
@@ -198,11 +217,11 @@ export class EgoPage extends CDPBasePage {
     const result = await this.run(`
       const params = input.params;
       if (params.captureBeyondViewport) {
-        const metrics = await page.cdp('Page.getLayoutMetrics');
+        const metrics = await dispatch(page => page.cdp('Page.getLayoutMetrics'));
         const { width, height } = metrics.cssContentSize ?? metrics.contentSize;
         params.clip = { x: 0, y: 0, width, height, scale: 1 };
       }
-      return await page.cdp('Page.captureScreenshot', params);
+      return await dispatch(page => page.cdp('Page.captureScreenshot', params));
     `, { params: {
       format: options.format ?? 'png',
       ...(options.format === 'jpeg' && { quality: options.quality ?? 80 }),
@@ -220,7 +239,7 @@ export class EgoPage extends CDPBasePage {
   }
 
   async cdp(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
-    return this.run('return await page.cdp(input.method, input.params, { timeout: input.timeout });',
+    return this.run('return await dispatch(page => page.cdp(input.method, input.params, { timeout: input.timeout }));',
       { method, params, timeout: Math.max(1, roundBudget() - 500) }, this.currentTarget());
   }
 
@@ -231,7 +250,7 @@ export class EgoPage extends CDPBasePage {
 
   async closeWindow(): Promise<void> {
     await this.disconnect();
-    await runEgo(spaceScript + 'await task.finish({ keep: [] });', { space: this.space }, 5000);
+    await runEgo(spaceScript + 'await controlled(() => task.finish({ keep: [] }));', { space: this.space }, 5000);
   }
 }
 
