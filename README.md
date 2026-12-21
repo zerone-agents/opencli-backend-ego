@@ -17,6 +17,17 @@ npm 官方版 2.1.0 缺少该入口。同一版本号不能保证兼容。
 宿主没有公开页面基类，`src/host.ts` 集中复用指定宿主的内部实现。
 不要将其他版本的宿主或未知模块混入安装目录。
 
+## 复制给 Agent 安装
+
+```text
+请按 https://github.com/zerone-agents/opencli-backend-ego 的 README 安装并验证 OpenCLI v1、Ego Lite 后端和 ego-opencli Skill。
+
+1. 检查 Node.js、ego-browser 和已有 OpenCLI 安装，保留原版本和配置以便回退。
+2. 按 README 指定的提交构建 OpenCLI 和独立后端，在新目录试装。
+3. 运行 doctor 和真实只读冒烟测试，核对页面、查询结果和空间清理。通过后再切换默认命令并安装配套 Skill。
+4. 告诉我版本、安装路径、验证结果和回退方法。不要更改其他 MCP 服务或读取私人内容。
+```
+
 ## 构建与试用
 
 把两个仓库放在同一父目录，宿主目录命名为 OpenCLI。已有相邻仓库时先核对提交。
