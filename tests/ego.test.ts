@@ -178,6 +178,14 @@ describe('Ego browser backend', () => {
     expect(task.finish).toHaveBeenCalledTimes(['tabs', 'unresolved'].includes(mode) ? 1 : 0);
   });
 
+  it('keeps page exceptions out of diagnostics', async () => {
+    const ego = await new EgoBridge().connect({ session: 'errors' });
+    page.cdp.mockResolvedValueOnce({ exceptionDetails: { exception: { description: 'PRIVATE_PAGE' } } });
+    const error = await ego.evaluate<never>('test()').catch((e: Error) => e);
+    expect(error.message).toMatch(/Page evaluation failed/);
+    expect(JSON.stringify(error) + error.stack).not.toContain('PRIVATE_PAGE');
+  });
+
   it('delegates URL filtering to the shared page implementation', async () => {
     const ego = await new EgoBridge().connect({ session: 'research' });
     const cookie = { name: 'test', value: 'sample', domain: 'example.org', path: '/' };

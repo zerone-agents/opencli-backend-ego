@@ -149,10 +149,9 @@ export class EgoPage extends CDPBasePage {
     // Ego's fixed Page.evaluate limit still work (e.g. Douyin's 15s render wait).
     const result = await this.cdp('Runtime.evaluate', {
       expression, returnByValue: true, awaitPromise: true,
-    }) as { result?: { value?: unknown }; exceptionDetails?: { text?: string; exception?: { description?: string } } };
+    }) as { result?: { value?: unknown }; exceptionDetails?: unknown };
     if (result.exceptionDetails) {
-      throw new CommandExecutionError(result.exceptionDetails.exception?.description ??
-        result.exceptionDetails.text ?? 'Page evaluation failed.');
+      throw new CommandExecutionError('Page evaluation failed.');
     }
     return result.result?.value;
   }

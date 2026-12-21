@@ -23,7 +23,7 @@ let result;
 try {
   result = { ok: true, value: await (async () => { ${body} })() };
 } catch (error) {
-  result = { ok: false, code: error?.code, message: error?.message ?? String(error) };
+  result = { ok: false, code: error?.code === 'EGO_CONTROL' ? 'EGO_CONTROL' : 'EGO_COMMAND' };
 }
 `;
   const response = process.platform === 'win32'
@@ -40,8 +40,10 @@ try {
     throw new BrowserConnectError('Ego Lite returned an invalid script result.');
   }
   if (!result.ok) {
-    throw new CliError(typeof result.code === 'string' ? result.code : 'EGO_COMMAND',
-      typeof result.message === 'string' ? result.message : 'Ego Lite rejected the operation.');
+    if (result.code === 'EGO_CONTROL') {
+      throw new CliError('EGO_CONTROL', 'Ego Space is no longer under agent control.');
+    }
+    throw new CliError('EGO_COMMAND', 'Ego Lite rejected the operation.');
   }
   return result.value as T;
 }

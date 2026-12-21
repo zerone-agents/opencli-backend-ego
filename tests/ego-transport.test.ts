@@ -79,6 +79,9 @@ describe('Ego stdin transport', () => {
       },
     } as unknown as ChildProcess));
     expect(await runEgo('return await Promise.resolve(input);', '测试')).toBe('测试');
-    expect(launch).toHaveBeenCalledTimes(1);
+    const error = await runEgo<never>("throw Object.assign(new Error(input), { code: input });", 'PRIVATE_SDK').catch((e: Error & { code: string }) => e);
+    expect(error.code).toBe('EGO_COMMAND');
+    expect(JSON.stringify(error) + error.stack + error.message).not.toContain('PRIVATE_SDK');
+    expect(launch).toHaveBeenCalledTimes(2);
   });
 });
