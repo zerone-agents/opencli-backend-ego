@@ -28,14 +28,15 @@ describe('Ego browser backend', () => {
   };
   const taskSpace = vi.fn(() => task);
 
+  const createTaskSpace = vi.fn(() => task);
   const listTaskSpaces = vi.fn(() => [{ id: task.spaceId, ownership: task.ownership }]);
 
   beforeEach(() => {
     vi.clearAllMocks();
     task.ownership = 'agent';
     vi.mocked(runEgo).mockImplementation((body, input) =>
-      new Function('input', 'taskSpace', 'listTaskSpaces',
-        `return (async () => { ${body} })();`)(input, taskSpace, listTaskSpaces));
+      new Function('input', 'taskSpace', 'createTaskSpace', 'listTaskSpaces',
+        `return (async () => { ${body} })();`)(input, taskSpace, createTaskSpace, listTaskSpaces));
   });
 
   afterEach(() => vi.unstubAllEnvs());
@@ -158,6 +159,23 @@ describe('Ego browser backend', () => {
     await expect(ego.newTab('https://example.org')).rejects.toThrow(/navigation failed/);
     expect(page.close).toHaveBeenCalledTimes(takeover ? 0 : 1);
     expect(page.evaluate).toHaveBeenCalledTimes(takeover ? 0 : 1);
+  });
+
+  it.each(['tabs', 'unresolved', 'takeover', 'named'])('handles initialization failure: %s', async mode => {
+    const bridge = new EgoBridge();
+    if (mode === 'unresolved') {
+      task.tabs.mockReturnValueOnce([]).mockReturnValueOnce([]);
+    } else {
+      task.tabs.mockImplementationOnce(() => {
+        if (mode === 'takeover') task.ownership = 'user';
+        throw new Error('tabs failed');
+      });
+    }
+    await expect(bridge.connect(mode === 'named' ? { session: 'saved' } :
+      { session: 'temp', surface: 'adapter', siteSession: 'ephemeral' })).rejects.toThrow();
+    await bridge.close();
+    expect(createTaskSpace).toHaveBeenCalledTimes(mode === 'named' ? 0 : 1);
+    expect(task.finish).toHaveBeenCalledTimes(['tabs', 'unresolved'].includes(mode) ? 1 : 0);
   });
 
   it('delegates URL filtering to the shared page implementation', async () => {

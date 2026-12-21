@@ -1,5 +1,5 @@
 // Adapted from jackwener/OpenCLI PR #2800 by VicoHu (52e5fce, Apache-2.0).
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { BrowserConnectError, CommandExecutionError, ConfigError } from '@jackwener/opencli/errors';
 import { CDPBasePage, waitForDomStableJs, roundBudget, type IBrowserFactory, type CookieScope } from './host.js';
 import type { BrowserEvaluateFunction, ScreenshotOptions } from '@jackwener/opencli/types';
@@ -17,7 +17,7 @@ interface EgoTab {
 // A TaskSpace handle can outlive its ownership. Recheck the live space and
 // resolve target IDs on each dispatch, including recovery and cleanup actions.
 const spaceScript = `
-const task = await taskSpace(input.space);
+const task = input.create ? await createTaskSpace(input.space) : await taskSpace(input.space);
 let stopped = false;
 function assertControl(liveOwner = task.ownership) {
   if (stopped || task.ownership !== 'agent' || liveOwner !== 'agent') {
@@ -67,17 +67,23 @@ export class EgoBridge implements IBrowserFactory {
 
     const key = `${opts.surface ?? 'browser'}:${opts.session}`;
     const suffix = createHash('sha256').update(key).digest('hex').slice(0, 16);
-    const name = `OpenCLI ${key.slice(0, 48)} ${suffix}`;
+    const create = opts.surface === 'adapter' && opts.siteSession === 'ephemeral';
+    const name = `OpenCLI ${key.slice(0, 48)} ${create ? randomUUID() : suffix}`;
     const { spaceId, tab } = await runEgo<{ spaceId: number; tab: EgoTab }>(spaceScript + tabsScript + `
-      const tabs = await ownedTabs();
-      let tab = tabs.find(tab => tab.active) ?? tabs[0];
-      if (!tab) {
-        const created = await controlled(() => task.newPage());
-        tab = (await ownedTabs()).find(tab => tab.label === created.label);
+      try {
+        const tabs = await ownedTabs();
+        let tab = tabs.find(tab => tab.active) ?? tabs[0];
+        if (!tab) {
+          const created = await controlled(() => task.newPage());
+          tab = (await ownedTabs()).find(tab => tab.label === created.label);
+        }
+        if (!tab) throw new Error('Could not resolve an agent-owned Page in the Ego Space');
+        return { spaceId: task.spaceId, tab: describeTab(tab) };
+      } catch (error) {
+        if (input.create) await controlled(() => task.finish({ keep: [] })).catch(() => {});
+        throw error;
       }
-      if (!tab) throw new Error('Could not resolve an agent-owned Page in the Ego Space');
-      return { spaceId: task.spaceId, tab: describeTab(tab) };
-    `, { space: name }, roundBudget(opts.timeout));
+    `, { space: name, create }, roundBudget(opts.timeout));
 
     this.page = new EgoPage(opts.session, spaceId, tab.page);
     return this.page;
