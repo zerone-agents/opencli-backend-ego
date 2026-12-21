@@ -59,3 +59,9 @@ node scripts/smoke.mjs "$cli"
 - 不支持 Chrome 标签绑定、显式 Chrome Profile、持久化或池化 Adapter 会话。
 - 每次 SDK 调用仍会启动 Ego 子进程。未知写入结果要先核验，禁止自动重试。
 - 外部模块导入时以当前用户权限运行。不要把模块路径指向不受信任的位置。
+
+## 发布 Bridge
+
+运行 `npm run release:check` 可在本地完成类型检查、测试、打包、隔离试装和 npm 发布演练。产物位于 `release/bridge/`，包括 npm 包、独立的 `ego-opencli` Skill 和 `SHA256SUMS`。该命令不会发包。
+
+正式标签使用 `bridge-v<版本号>`，旧 MCP 的 `v*` 标签保持不变。首次发布、自动发布及故障恢复见[发布指南](https://github.com/zerone-agents/opencli-backend-ego/blob/main/docs/release.md)。
