@@ -1,6 +1,6 @@
 # Issue tracker: GitHub
 
-Issues and specs live in [GitHub Issues](https://github.com/zerone-agents/ego-browser-mcp/issues). Use the `gh` CLI for all operations.
+Issues and specs live in [GitHub Issues](https://github.com/zerone-agents/opencli-backend-ego/issues). Use the `gh` CLI for all operations.
 
 ## Conventions
 

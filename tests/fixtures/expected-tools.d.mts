@@ -1,3 +1,0 @@
-export const readNames: readonly string[]
-export const browserNames: readonly string[]
-export const toolNames: readonly string[]

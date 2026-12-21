@@ -1,49 +1,38 @@
 {
-  "name": "@zerone-agents/ego-browser-mcp",
-  "version": "0.5.0",
-  "private": true,
+  "name": "opencli-backend-ego",
+  "version": "0.1.0",
+  "description": "External browser backend v1 for OpenCLI using Ego Lite task spaces",
   "license": "Apache-2.0",
   "type": "module",
+  "repository": "github:zerone-agents/opencli-backend-ego",
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=22.14"
   },
-  "packageManager": "pnpm@11.7.0",
+  "exports": "./dist/ego.js",
+  "files": [
+    "dist/*.js",
+    "skills/ego-opencli",
+    "NOTICE"
+  ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run",
-    "test:unit": "vitest run tests/unit/",
-    "test:integration": "vitest run tests/integration/",
-    "test:contract": "vitest run tests/contract/",
-    "test:e2e": "vitest run --mode e2e --reporter=verbose --silent=false",
-    "test:coverage": "vitest run --coverage",
-    "test:watch": "vitest watch",
-    "start": "node dist/main.js",
-    "doctor": "node scripts/doctor.mjs",
-    "start:offline": "node tests/fixtures/offline.mjs",
-    "test:codex": "node scripts/codex-smoke.mjs",
-    "pack:release": "node scripts/pack.mjs",
-    "test:package": "node scripts/test-package.mjs"
+    "prepack": "npm run build",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "peerDependencies": {
+    "@jackwener/opencli": "2.1.0"
   },
   "devDependencies": {
-    "@types/node": "^22.20.8",
-    "@vitest/coverage-v8": "^4.1.12",
-    "typescript": "^6.0.3",
-    "vitest": "^4.1.12"
+    "@jackwener/opencli": "file:../OpenCLI",
+    "@types/node": "25.9.0",
+    "typescript": "6.0.2",
+    "vitest": "4.1.11"
   },
-  "dependencies": {
-    "@babel/parser": "7.29.19",
-    "@babel/types": "7.29.18",
-    "@jackwener/browsermcp": "0.0.44",
-    "@modelcontextprotocol/sdk": "1.29.0",
-    "zod": "4.6.5"
-  },
-  "description": "MCP server for read-only BrowserMCP adapters and ego-lite browser sessions",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/zerone-agents/ego-browser-mcp.git"
-  },
-  "bin": {
-    "ego-browser-mcp": "dist/main.js"
+  "peerDependenciesMeta": {
+    "@jackwener/opencli": {
+      "optional": true
+    }
   }
 }

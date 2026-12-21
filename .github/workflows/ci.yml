@@ -1,16 +1,7 @@
 name: CI
-on:
-  push:
-    branches: ['**']
-  pull_request:
-  workflow_call:
-    inputs:
-      artifacts:
-        type: boolean
-        default: false
+on: [push, pull_request]
 permissions:
   contents: read
-
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -18,26 +9,33 @@ jobs:
       matrix:
         node: [22, 24]
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v4
+        with:
+          path: backend
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: zerone-agent/OpenCLI
+          ref: 17a47b99e53f8fddb535183b03fae81252b0695a
+          path: OpenCLI
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-          package-manager-cache: false
-      - run: corepack enable pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm build
-      - run: pnpm test:coverage
-      - run: pnpm pack:release
-      - run: pnpm test:package
-      - if: inputs.artifacts && matrix.node == 24
+      # npm 10 can run the linked OpenCLI package's prepare hook despite --ignore-scripts.
+      - name: Pin npm for local file dependencies
+        env:
+          NPM_VERSION: '11.21.3'
         run: |
-          cd release
-          sha256sum *.tgz *.tar.gz > SHA256SUMS
-          npm publish ./*.tgz --ignore-scripts --access public --dry-run
-      - uses: actions/upload-artifact@v4
-        if: inputs.artifacts && matrix.node == 24
-        with:
-          name: release
-          path: release/
-          if-no-files-found: error
+          npm install --global "npm@$NPM_VERSION" --ignore-scripts --no-audit --no-fund
+          test "$(npm --version)" = "$NPM_VERSION"
+      - name: Build pinned v1 host
+        working-directory: OpenCLI
+        run: npm ci --ignore-scripts && npm run build
+      - name: Check external provider
+        working-directory: backend
+        run: |
+          npm ci --ignore-scripts
+          npm run typecheck
+          npm test
+          npm pack
