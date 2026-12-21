@@ -23,7 +23,7 @@ describe('Ego browser backend', () => {
     ownership: 'agent',
     tabs: vi.fn(() => [personalTab, agentTab]),
     page: vi.fn(() => page),
-    newPage: vi.fn(() => ({ label: 'p3' })),
+    newPage: vi.fn(() => ({ label: 'p3', targetId: 'new' })),
     finish: vi.fn(),
   };
   const taskSpace = vi.fn(() => task);
@@ -145,6 +145,48 @@ describe('Ego browser backend', () => {
     });
     await expect(ego.screenshot({ fullPage: true })).rejects.toMatchObject({ code: 'EGO_CONTROL' });
     expect(page.cdp).toHaveBeenCalledOnce();
+  });
+
+  it('does not replay creation or refocus after an unknown creation outcome', async () => {
+    const ego = await new EgoBridge().connect({ session: 'tab' });
+    task.newPage.mockRejectedValueOnce(new Error('unknown outcome'));
+    await expect(ego.newTab()).rejects.toThrow(/unknown outcome/);
+    expect(task.newPage).toHaveBeenCalledOnce();
+    expect(task.page).not.toHaveBeenCalled();
+  });
+
+  it.each(['error', 'missing', 'takeover', 'replaced', 'unmanaged', 'close failure'])(
+    'guards cleanup after new tab lookup fails: %s', async mode => {
+      const ego = await new EgoBridge().connect({ session: 'tab' });
+      const created = { ...agentTab, label: 'p3', targetId: mode === 'replaced' ? 'other' : 'new',
+        openedBy: mode === 'unmanaged' ? 'user' : 'agent' };
+      task.tabs.mockImplementationOnce(() => {
+        if (mode === 'missing') return [agentTab];
+        if (mode === 'takeover') task.ownership = 'user';
+        throw new Error('lookup failed');
+      });
+      if (mode !== 'takeover') task.tabs.mockReturnValueOnce([personalTab, agentTab, created]);
+      if (mode === 'close failure') page.close.mockRejectedValueOnce(new Error('cleanup failed'));
+
+      await expect(ego.newTab('https://example.org')).rejects.toThrow(
+        mode === 'missing' ? /could not be resolved/ : /lookup failed/);
+      expect(task.newPage).toHaveBeenCalledOnce();
+      expect(page.goto).not.toHaveBeenCalled();
+      const cleanup = ['error', 'missing', 'close failure'].includes(mode);
+      expect(page.close).toHaveBeenCalledTimes(cleanup ? 1 : 0);
+      if (cleanup) expect(task.page).toHaveBeenNthCalledWith(1, 'p3');
+      expect(page.evaluate).toHaveBeenCalledTimes(mode === 'takeover' ? 0 : 1);
+      expect(task.finish).not.toHaveBeenCalled();
+    });
+
+  it('cleans up only the new page when initializing a named session fails', async () => {
+    task.tabs.mockReturnValueOnce([personalTab]).mockRejectedValueOnce(new Error('lookup failed'))
+      .mockReturnValueOnce([personalTab, { ...agentTab, label: 'p3', targetId: 'new' }]);
+    await expect(new EgoBridge().connect({ session: 'saved' })).rejects.toThrow(/lookup failed/);
+    expect(task.newPage).toHaveBeenCalledOnce();
+    expect(task.page).toHaveBeenCalledWith('p3');
+    expect(page.close).toHaveBeenCalledOnce();
+    expect(task.finish).not.toHaveBeenCalled();
   });
 
   it.each([true, false])('guards tab cleanup and focus restoration, takeover=%s', async takeover => {

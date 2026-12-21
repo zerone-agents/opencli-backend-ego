@@ -47,6 +47,24 @@ async function onPage(target, action) {
   return controlled(() => action(task.page(tab.label)));
 }
 const dispatch = action => onPage(input.target, action);
+
+async function resolveCreatedTab(created) {
+  const resolve = async () => (await ownedTabs()).find(tab =>
+    tab.label === created.label && (!created.targetId || tab.targetId === created.targetId));
+  try {
+    const tab = await resolve();
+    if (!tab) throw new Error('The new Ego tab could not be resolved');
+    return tab;
+  } catch (error) {
+    // Ephemeral initialization already reclaims the whole Space. In a named
+    // Space only retry the lookup, never the creation or a failed close.
+    if (!input.create) {
+      const tab = await resolve().catch(() => undefined);
+      if (tab) await controlled(() => task.page(tab.label).close()).catch(() => {});
+    }
+    throw error;
+  }
+}
 `;
 
 export class EgoBridge implements IBrowserFactory {
@@ -75,9 +93,8 @@ export class EgoBridge implements IBrowserFactory {
         let tab = tabs.find(tab => tab.active) ?? tabs[0];
         if (!tab) {
           const created = await controlled(() => task.newPage());
-          tab = (await ownedTabs()).find(tab => tab.label === created.label);
+          tab = await resolveCreatedTab(created);
         }
-        if (!tab) throw new Error('Could not resolve an agent-owned Page in the Ego Space');
         return { spaceId: task.spaceId, tab: describeTab(tab) };
       } catch (error) {
         if (input.create) await controlled(() => task.finish({ keep: [] })).catch(() => {});
@@ -199,8 +216,7 @@ export class EgoPage extends CDPBasePage {
       const created = await controlled(() => task.newPage());
       let target;
       try {
-        const tab = (await ownedTabs()).find(tab => tab.label === created.label);
-        if (!tab) throw new Error('The new Ego tab could not be resolved');
+        const tab = await resolveCreatedTab(created);
         target = tab.targetId;
         if (input.url) await onPage(target, page => page.goto(input.url));
         return target;
