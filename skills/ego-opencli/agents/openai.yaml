@@ -1,4 +1,4 @@
 interface:
   display_name: "Ego Lite 与 OpenCLI"
-  short_description: "用 Ego Lite 操作网页，用 OpenCLI 查询网站结构化数据"
+  short_description: "用 Ego Lite 接手和交还原页面，用 OpenCLI 查询网站结构化数据"
   default_prompt: "使用 $ego-opencli 完成网页操作或网站查询，并核验结果。"

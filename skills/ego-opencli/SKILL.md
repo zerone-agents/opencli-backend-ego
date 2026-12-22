@@ -1,6 +1,6 @@
 ---
 name: ego-opencli
-description: 统一处理网页浏览、点击、表单、截图、网站搜索、榜单、详情和批量结构化查询，尤其适合先查数据再打开网页的混合任务。使用 Ego Lite 原生 CLI 操作页面，使用 OpenCLI 发现和调用网站 Adapter。Use for browser automation and structured website queries with Ego Lite and OpenCLI.
+description: 统一处理网页浏览、点击、表单、截图、网站搜索、榜单、详情和批量结构化查询，支持接手用户正在看的标签页、续写原稿和交还控制权。使用 Ego Lite 原生 CLI 操作页面，使用 OpenCLI 发现和调用网站 Adapter。Use for browser automation and structured website queries with Ego Lite and OpenCLI.
 ---
 
 # Ego Lite 与 OpenCLI
@@ -12,13 +12,24 @@ description: 统一处理网页浏览、点击、表单、截图、网站搜索�
 | 打开页面、查看当前画面、操作指定标签、截图、填表、键鼠、登录接管 | Ego CLI |
 | 搜索、取榜单、按 ID 查详情、提取结构化列表，即使用户提供了 URL | 先查 OpenCLI Adapter |
 | 先查询再打开、截图或交给用户 | OpenCLI 取结果，核对 ID 和链接后用 Ego CLI 打开 |
-| 保持已选筛选条件、未提交内容或依赖当前页面状态 | 留在原 Ego Space |
+| 接手当前标签页、续写草稿、保留筛选或交还控制 | 优先走下方原页交接，即使有对应的 Adapter |
 
 ## 页面操作
 
 1. 运行 `ego-browser skill` 阅读当前版本的原生指南。若缺少命令，按已安装的 `ego-browser` Skill 排查。依照指南使用 `ego-browser nodejs`。不要另启 Chrome、安装扩展或改用 `opencli browser`。
 2. 同一目标复用同一任务空间。先观察再定位，将可确定的连续动作和结果核验放在同一轮。页面变化后重新获取引用。用户要求保留页面时按原生指南交接或保留，其余自建页面完成后清理。不要关闭用户页面。
 3. 遇到登录、验证码、双重验证或人工接管，按原生指南暂停并交还控制。用户确认完成后再恢复，先核对页面状态。不要索取密码、读取或导出 Cookie。
+
+## 原页交接
+
+用户说“接手我正在看的页面”“继续编辑这份草稿”时，先确认目标。Ego Lite 按整个 Space 交接，`userPage()` 仅定位交接时的活动页。说明此范围，让用户选中目标页并明确指定 Space。若用户只允许单页访问，请用户先将目标页放进独立 Space。不要自动移动页面。以下流程只适用于用户交付的 Space。
+
+1. **定位**。仅在本机对 `await listTaskSpaces()` 按指定名称或 ID 精确匹配。缺失、重名、范围不清时暂停，请用户确认。不要输出候选清单。CLI 末行可能包含其他标签标题，调用端须在结果进入对话前过滤 stdout 和 stderr，只放行本轮预定的结构化字段。无法隔离输出时先请用户使用独立 Space。
+2. **接手**。用户同意交付的 `user` 空间用 `await claimTaskSpace(id)`。仅对本任务临时交出的 `agentDelegatedToUser` 空间，在用户明确交还后用 `await takeOverTaskSpace(id)`。两者都在该轮立即取 `task.userPage()`，在本地记下 Space ID、页签 label 和 targetId。只操作这一页，不调用 `tabs()` 或 `pages()` 浏览其他页面。活动页缺失、空白或与目标不符时，保留全部页面并归还，请用户重新选择。不得猜测 p1、重开 URL 或刷新来代替接管。
+3. **继续**。仅对本任务仍持有的 `agent` 空间用 `await useTaskSpace(id)`，按已记录的 `label` 取页并核对 `targetId`。标识仅在本地使用。每次操作前通过 `listTaskSpaces()` 按 ID 重查实时归属，并核对页面身份，不能只信旧句柄上的 `ownership`。核对文档、草稿、焦点、选区和滚动位置，避免输出私有原文。出现意外变化就暂停，选区不符时不得覆盖、按旧下标重选或重放输入。请用户处理前先暂交控制。
+4. **暂交与撤回**。需要用户操作时执行 `await task.handOff()` 并结束本轮。用户在浏览器中收回控制、终止 Space 或归属不再是 agent 时立即停止，丢弃旧页面和元素引用，不调用 finish、不抢回控制。再次收到明确交付后，从当前归属重新接手并核对目标。
+5. **最终归还**。完成、取消或用户要求“还给我”时，不再执行新动作。若仍持有借来的 Space，在新一轮核对同一 ID 和归属，用 `await useTaskSpace(id)` 取得句柄并执行 `await task.finish({ keep: "all" })`，等待成功再报告，作废本次绑定。切勿关闭用户标签。普通自建任务仍按原生指南清理。
+6. **超时或断连**。停止派发，丢弃旧引用，不假定已自动归还。恢复连接后只核对原 Space。若确认本任务仍持有控制，仅执行最终归还。若无法确认，报告未确认的操作与控制状态，请用户在浏览器中收回。不要重试结果未知的写入。
 
 ## 网站 Adapter
 
