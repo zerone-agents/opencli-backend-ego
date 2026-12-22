@@ -53,8 +53,9 @@ try {
   for (const file of skill) {
     assert.deepEqual(readFileSync(join(temp, 'ego-opencli', file)), readFileSync(join('skills/ego-opencli', file)));
   }
+  // npm pack of the pinned release can cache a published version and break offline dry runs.
   run('npm', ['publish', tarball, '--dry-run', '--offline', '--ignore-scripts', '--access', 'public',
-    '--registry=https://registry.npmjs.org'], temp);
+    '--registry=https://registry.npmjs.org', '--cache', join(temp, 'publish-cache')], temp);
   const sums = [pkg.filename, archive].map(file =>
     createHash('sha256').update(readFileSync(join(out, file))).digest('hex') + '  ' + file + '\n');
   writeFileSync(join(out, 'SHA256SUMS'), sums.join(''));

@@ -21,10 +21,17 @@ jobs:
         with:
           path: backend
           persist-credentials: false
+      - name: Read verified OpenCLI revision
+        id: versions
+        working-directory: backend
+        run: |
+          node -e 'const { opencli } = require("./versions.json")
+            if (!/^[0-9a-f]{40}$/.test(opencli)) process.exit(1)
+            console.log("host=" + opencli)' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           repository: zerone-agent/OpenCLI
-          ref: 17a47b99e53f8fddb535183b03fae81252b0695a
+          ref: ${{ steps.versions.outputs.host }}
           path: OpenCLI
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -40,6 +47,9 @@ jobs:
       - name: Build pinned v1 host
         working-directory: OpenCLI
         run: npm ci --ignore-scripts && npm run build
+      - name: Check pinned npm installation without a browser
+        working-directory: backend
+        run: node scripts/install.mjs --check
       - name: Check external provider
         working-directory: backend
         run: |
