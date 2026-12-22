@@ -7,6 +7,9 @@ import { pathToFileURL } from 'node:url';
 
 const registry = 'https://registry.npmjs.org';
 const name = 'opencli-backend-ego';
+const pollIntervalMs = 5_000;
+const visibilityWaitMs = 5 * 60_000;
+
 export async function publishRelease(env, request, publish, wait) {
   const tag = env.GITHUB_REF_NAME;
   assert.equal(env.GITHUB_REPOSITORY, 'zerone-agents/opencli-backend-ego');
@@ -34,10 +37,12 @@ export async function publishRelease(env, request, publish, wait) {
   if (!await published()) {
     publish(['publish', './' + file, '--registry=' + registry, '--access=public',
       '--ignore-scripts', '--provenance']);
-    for (let attempt = 0; attempt < 6; attempt++) {
-      await wait(5000);
+    for (let remaining = visibilityWaitMs; remaining > 0; remaining -= pollIntervalMs) {
+      await wait(pollIntervalMs);
       if (await published()) break;
-      if (attempt === 5) throw Error('Published package is not visible yet. Re-run failed jobs.');
+      if (remaining <= pollIntervalMs) {
+        throw Error('Published package is not visible after 5 minutes. Re-run failed jobs.');
+      }
     }
   }
   console.log('Verified npm integrity for', name, version);
