@@ -5,7 +5,7 @@
 ## 发布前验证
 
 1. 在分支上用 `npm version patch --no-git-tag-version` 更新后续补丁版本，按实际变更选择版本级别。首次使用已有的 0.1.0。版本改动与锁文件一起评审。
-2. 按 README 构建指定的相邻 OpenCLI 仓库。运行 `npm run release:check`，再用独立目录运行 README 中的真实冒烟测试，记录命名会话、站点查询及空间清理结果。CI 的 doctor 只验证配置和文件。
+2. 按 README 构建指定的相邻 OpenCLI 仓库。本地需安装 `jq` 以测试 GitHub 分页过滤。运行 `npm run release:check`，再用独立目录运行 README 中的真实冒烟测试，记录命名会话、站点查询及空间清理结果。CI 的 doctor 只验证配置和文件。
 3. 合并后确认 main 上的 Node 22 和 24 都通过。需要演练时，在 Actions → Bridge release 选择 main 并手动运行。手动运行只上传 Node 24 生成的 `bridge-release`，不会写入 npm 或 GitHub Releases。
 
 ## 首次建立 npm 发布权限
@@ -44,6 +44,8 @@ git push origin "refs/tags/$tag"
 ```
 
 工作流检查稳定版本、标签与 main 历史，复用两版 Node 的 CI。发布任务只使用通过检查的 Node 24 归档，校验 SHA-256，通过 GitHub OIDC 申请 npm 发布权限并生成来源证明。首次本地发布不带 Actions 来源证明。官方源返回的 SHA-512 必须匹配归档，之后才创建 GitHub Release。
+
+创建 GitHub Release 前，工作流会重新查询所有已发布的 Bridge 稳定版。GitHub CLI 每页仅输出最高稳定版标签，避免发布说明和附件信息占满进程输出缓冲区。若已有更高版本，补发时使用 `--latest=false`，保留当前 Latest 标记。首次发布和正常升级使用 `--latest=true`。旧 MCP 标签、草稿和预发布版本不参与比较。查询失败时停止创建，可重跑该任务。
 
 ## 失败恢复与核对
 

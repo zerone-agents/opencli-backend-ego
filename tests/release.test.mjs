@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { createRelease } from '../scripts/github-release.mjs';
 import { publishRelease } from '../scripts/publish-release.mjs';
 
 const { name, version } = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -38,4 +40,46 @@ test('only accepts an identical existing tarball on rerun', async () => {
     fail, fail), /different contents/);
   await assert.rejects(publishRelease(env, () => new Response(null, { status: 503 }),
     fail, fail), /503/);
+});
+
+function latestFlag(tag, pages) {
+  const calls = [];
+  createRelease({ GH_REPO: 'owner/repo', GITHUB_REF_NAME: tag }, args => {
+    calls.push(args);
+    if (args[0] !== 'api') return;
+    assert.deepEqual(args.slice(0, 4), ['api', '--paginate', 'repos/owner/repo/releases?per_page=100', '--jq']);
+    // Feed one JSON array per page through the actual filter, with Node's default buffer.
+    return execFileSync('jq', ['-r', args[4]], {
+      input: pages.map(page => JSON.stringify(page)).join('\n'), encoding: 'utf8',
+    });
+  });
+  assert.deepEqual(calls[1].slice(0, 3), ['release', 'create', tag]);
+  return calls[1].find(arg => arg.startsWith('--latest='));
+}
+
+test('backfilling an older release preserves Latest even when a newer version is on another page', () => {
+  assert.equal(latestFlag('bridge-v0.1.0', [[], [{ tag_name: 'bridge-v0.2.0' }]]), '--latest=false');
+  assert.equal(latestFlag('bridge-v0.9.0', [[{ tag_name: 'bridge-v0.10.0' }]]), '--latest=false');
+});
+
+test('first bridge release and numeric upgrades become Latest', () => {
+  assert.equal(latestFlag('bridge-v0.1.0', [[{ tag_name: 'v0.5.0' },
+    { tag_name: 'bridge-v1.0.0', draft: true }, { tag_name: 'bridge-v2.0.0', prerelease: true },
+    { tag_name: 'bridge-v3.0.0-rc.1' }]]), '--latest=true');
+  assert.equal(latestFlag('bridge-v0.10.0', [[{ tag_name: 'bridge-v0.9.0' }]]), '--latest=true');
+});
+
+test('never creates a release when fetching the release history fails', () => {
+  assert.throws(() => createRelease({ GH_REPO: 'owner/repo', GITHUB_REF_NAME: 'bridge-v0.1.0' }, args => {
+    assert.equal(args[0], 'api');
+    throw Error('history unavailable');
+  }), /history unavailable/);
+});
+
+test('large release notes stay out of the GitHub CLI output buffer', () => {
+  const page = Array.from({ length: 100 }, (_, i) => ({
+    tag_name: 'bridge-v0.' + i + '.0', body: 'x'.repeat(16 * 1024),
+  }));
+  assert.ok(Buffer.byteLength(JSON.stringify(page)) > 1024 * 1024);
+  assert.equal(latestFlag('bridge-v0.10.0', [page]), '--latest=false');
 });
