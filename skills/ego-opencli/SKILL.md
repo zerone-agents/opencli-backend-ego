@@ -1,6 +1,6 @@
 ---
 name: ego-opencli
-description: 统一处理网页浏览、点击、表单、截图、网站搜索、榜单、详情和批量结构化查询，支持接手用户正在看的标签页、续写原稿和交还控制权。使用 Ego Lite 原生 CLI 操作页面，使用 OpenCLI 发现和调用网站 Adapter。Use for browser automation and structured website queries with Ego Lite and OpenCLI.
+description: 统一处理网页浏览、点击、表单、截图、网站搜索、榜单、详情和批量结构化查询，支持接手用户指定的 Space、跨标签查阅资料、续写原稿和交还控制权。使用 Ego Lite 原生 CLI 操作页面，使用 OpenCLI 发现和调用网站 Adapter。Use for browser automation and structured website queries with Ego Lite and OpenCLI.
 ---
 
 # Ego Lite 与 OpenCLI
@@ -22,11 +22,11 @@ description: 统一处理网页浏览、点击、表单、截图、网站搜索�
 
 ## 原页交接
 
-用户说“接手我正在看的页面”“继续编辑这份草稿”时，先确认目标。Ego Lite 按整个 Space 交接，`userPage()` 仅定位交接时的活动页。说明此范围，让用户选中目标页并明确指定 Space。若用户只允许单页访问，请用户先将目标页放进独立 Space。不要自动移动页面。以下流程只适用于用户交付的 Space。
+用户交付的 **Space 是本次操作范围**。优先从用户正在看的页面开始。任务需要时可自行选用同一 Space 中的相关标签页，无需逐页确认。用户明确限定某一页时只操作该页。不得跨 Space 查找或操作页面。
 
-1. **定位**。仅在本机对 `await listTaskSpaces()` 按指定名称或 ID 精确匹配。缺失、重名、范围不清时暂停，请用户确认。不要输出候选清单。CLI 末行可能包含其他标签标题，调用端须在结果进入对话前过滤 stdout 和 stderr，只放行本轮预定的结构化字段。无法隔离输出时先请用户使用独立 Space。
-2. **接手**。用户同意交付的 `user` 空间用 `await claimTaskSpace(id)`。仅对本任务临时交出的 `agentDelegatedToUser` 空间，在用户明确交还后用 `await takeOverTaskSpace(id)`。两者都在该轮立即取 `task.userPage()`，在本地记下 Space ID、页签 label 和 targetId。只操作这一页，不调用 `tabs()` 或 `pages()` 浏览其他页面。活动页缺失、空白或与目标不符时，保留全部页面并归还，请用户重新选择。不得猜测 p1、重开 URL 或刷新来代替接管。
-3. **继续**。仅对本任务仍持有的 `agent` 空间用 `await useTaskSpace(id)`，按已记录的 `label` 取页并核对 `targetId`。标识仅在本地使用。每次操作前通过 `listTaskSpaces()` 按 ID 重查实时归属，并核对页面身份，不能只信旧句柄上的 `ownership`。核对文档、草稿、焦点、选区和滚动位置，避免输出私有原文。出现意外变化就暂停，选区不符时不得覆盖、按旧下标重选或重放输入。请用户处理前先暂交控制。
+1. **定位**。先确认用户指定的 Space。仅在本机对 `await listTaskSpaces()` 按名称或 ID 精确匹配。缺失、重名或授权范围不清时请用户确认，不自行创建或认领其他 Space。CLI 末行可能含页标题，在结果进入对话前过滤 stdout 和 stderr，只输出任务所需字段，不展示无关标签清单。
+2. **接手**。用户交付的 `user` 空间用 `await claimTaskSpace(id)`。本任务的 `agentDelegatedToUser` 空间须等用户明确交还后再用 `await takeOverTaskSpace(id)`。两者都在该轮立即取 `task.userPage()`。若任务指定“当前页”而活动页缺失、空白或不符，保留全部页面并归还，请用户重新选择。不得猜测 p1、刷新或重开 URL 代替接管。
+3. **跨页与续写**。例如“参考同一 Space 的产品页修改草稿”，先记下草稿页，再用 `await task.tabs()` 在本地根据任务匹配参考页。只读取相关页，多个候选无法区分时先澄清。每页分别记录 Space ID、`label` 和 `targetId`，不跨页复用元素引用。仅对本任务仍持有的 `agent` 空间用 `await useTaskSpace(id)` 续接。每次操作前按 ID 重查实时归属和目标，不能只信旧句柄的 `ownership`。返回原页时，先在当前 Space 的标签元数据中核对 `label` 和 `targetId`，再用 `task.page(label)` 检查文档、草稿、焦点、选区和滚动位置。新建的延迟句柄可能尚无目标 ID。意外变化时暂停，不能覆盖、按旧下标重选或重放输入。请用户处理前先暂交控制。
 4. **暂交与撤回**。需要用户操作时执行 `await task.handOff()` 并结束本轮。用户在浏览器中收回控制、终止 Space 或归属不再是 agent 时立即停止，丢弃旧页面和元素引用，不调用 finish、不抢回控制。再次收到明确交付后，从当前归属重新接手并核对目标。
 5. **最终归还**。完成、取消或用户要求“还给我”时，不再执行新动作。若仍持有借来的 Space，在新一轮核对同一 ID 和归属，用 `await useTaskSpace(id)` 取得句柄并执行 `await task.finish({ keep: "all" })`，等待成功再报告，作废本次绑定。切勿关闭用户标签。普通自建任务仍按原生指南清理。
 6. **超时或断连**。停止派发，丢弃旧引用，不假定已自动归还。恢复连接后只核对原 Space。若确认本任务仍持有控制，仅执行最终归还。若无法确认，报告未确认的操作与控制状态，请用户在浏览器中收回。不要重试结果未知的写入。
