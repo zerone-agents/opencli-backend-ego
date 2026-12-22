@@ -34,6 +34,23 @@ test('publishes once and verifies registry integrity after propagation', async (
   assert.equal(n, 3);
 });
 
+for (const visible of [true, false]) {
+  test(`five-minute registry window: ${visible ? 'visible on final check' : 'still missing'}`, async () => {
+    let elapsed = 0;
+    let publishes = 0;
+    const request = () => visible && elapsed === 300_000 ? found() : new Response(null, { status: 404 });
+    const result = publishRelease(env, request, () => { publishes++; }, ms => {
+      assert.equal(ms, 5_000);
+      elapsed += ms;
+      assert.ok(elapsed <= 300_000);
+    });
+    if (visible) await result;
+    else await assert.rejects(result, /not visible/);
+    assert.equal(elapsed, 300_000);
+    assert.equal(publishes, 1);
+  });
+}
+
 test('only accepts an identical existing tarball on rerun', async () => {
   await publishRelease(env, found, fail, fail);
   await assert.rejects(publishRelease(env, () => Response.json({ dist: { integrity: 'different' } }),
