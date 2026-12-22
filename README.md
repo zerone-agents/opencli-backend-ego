@@ -7,49 +7,90 @@
 [v0.5.0](https://github.com/zerone-agents/opencli-backend-ego/tree/v0.5.0)。
 新包不提供 MCP stdio 服务，不会自动修改客户端的 MCP 设置。
 
-## 兼容范围
+## 一键安装或升级
 
-当前验证基线为 macOS、Node 24、Ego Lite 0.6.5.39，以及
-[OpenCLI #3052](https://github.com/jackwener/OpenCLI/pull/3052) 的
-[17a47b9](https://github.com/zerone-agent/OpenCLI/commit/17a47b99e53f8fddb535183b03fae81252b0695a)。
-npm 官方版 2.1.0 缺少该入口。同一版本号不能保证兼容。
-提供方默认导出一个声明 `static apiVersion = 1` 的工厂类。
-宿主没有公开页面基类，`src/host.ts` 集中复用指定宿主的内部实现。
-不要将其他版本的宿主或未知模块混入安装目录。
+适用于 macOS。准备好 Git、Node.js 22.14+（推荐 24）、npm、tar、realpath 和已启动的 Ego Lite。
+确认 `ego-browser` 在 PATH 中。首次安装和升级都可在终端执行同一条命令。
+
+```sh
+(
+  set -e
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  git clone --quiet --depth=1 https://github.com/zerone-agents/opencli-backend-ego.git "$work/backend"
+  node "$work/backend/scripts/install.mjs"
+)
+```
+
+已有最新仓库副本时，在仓库根目录执行 `node scripts/install.mjs` 即可。安装器使用
+[versions.json](versions.json) 中经过验证的组合。它会在临时目录构建 OpenCLI，
+从 npm 官方源下载 Backend 并校验 SHA-512。若相邻的 `../OpenCLI` 已有目标提交，
+安装器会复用本地 Git 对象，不切分支，也不复制工作区改动。
+
+安装会使用 Ego Lite 打开 example.org，查询 B 站热门与视频详情，检查会话复用及空间清理。
+请串行运行。网络、站点风控或人工接管可能导致验证中止。验收通过后才切换
+`~/.local/bin/opencli`，并将配套 Skill 安装到 `~/.agents/skills/ego-opencli`。
+已有同内容的独立 Skill 目录会保留。若入口由其他程序管理或独立 Skill 内容不同，
+请先自行备份并移开冲突项。安装器不修改 shell 配置、插件和其他 MCP 服务。
+
+### 检查与回退
+
+确保 `~/.local/bin` 位于 PATH 前面。如有需要，在 shell 启动文件加入
+`export PATH="$HOME/.local/bin:$PATH"`。重新打开终端后执行以下检查。
+
+```sh
+realpath "$(command -v opencli)"
+opencli doctor --strict
+opencli bilibili hot --limit 2
+```
+
+首行应指向 `~/.local/share/opencli-ego/` 下的新版本。doctor 的 `external` 和
+`file-only` 仅确认配置与文件，最后一条命令验证真实查询。重启 Agent 加载 Skill。
+
+升级保留旧版目录。需要回退时，用安装输出中 `Previous launcher` 的完整路径替换下方示例。
+仅当输出了 `Previous Skill` 且目标仍为符号链接时，才同样恢复 Skill。
+
+```sh
+ln -sfn "/旧版本目录/opencli" "$HOME/.local/bin/opencli"
+# 如需同步恢复由安装器管理的 Skill
+test -L "$HOME/.agents/skills/ego-opencli" && ln -sfn "/旧版本目录/node_modules/opencli-backend-ego/skills/ego-opencli" "$HOME/.agents/skills/ego-opencli"
+```
 
 ## 复制给 Agent 安装
 
 ```text
-请按 https://github.com/zerone-agents/opencli-backend-ego 的 README 安装并验证 OpenCLI v1、Ego Lite 后端和 ego-opencli Skill。
+请按 https://github.com/zerone-agents/opencli-backend-ego 最新 README 安装或升级 OpenCLI、Ego Lite Backend 和 ego-opencli Skill。
 
-1. 检查 Node.js、ego-browser 和已有 OpenCLI 安装，保留原版本和配置以便回退。
-2. 按 README 指定的提交构建 OpenCLI 和独立后端，在新目录试装。
-3. 运行 doctor 和真实只读冒烟测试，核对页面、查询结果和空间清理。通过后再切换默认命令并安装配套 Skill。
-4. 告诉我版本、安装路径、验证结果和回退方法。不要更改其他 MCP 服务或读取私人内容。
+先确认环境和现有入口，使用仓库的一键安装命令，保留原版本和配置。遇到自定义文件冲突请停止并告诉我。
+确认默认 opencli 指向新版本，核对 Backend 版本、Skill、doctor 和真实只读查询及空间清理结果。
+告诉我版本、路径和回退方式。不修改其他 MCP 服务，不读取私人内容，不执行站点写操作。
 ```
 
-## 构建与试用
+## 兼容与开发
 
-把两个仓库放在同一父目录，宿主目录命名为 OpenCLI。已有相邻仓库时先核对提交。
-安装 Ego Lite 并确保 `ego-browser` 在 PATH 中。
+当前验证环境为 macOS、Node 24、Ego Lite 0.6.5.39。宿主依赖
+[OpenCLI #3052](https://github.com/jackwener/OpenCLI/pull/3052) 的实验性 v1 接口。
+官方 npm 版 OpenCLI 2.1.0 缺少该入口，同一版本号不能保证兼容。
+后端默认导出声明 `static apiVersion = 1` 的工厂类，`src/host.ts` 复用宿主的内部实现。
+
+[versions.json](versions.json) 是安装器和 CI 的共同版本来源。更新已验证组合时，
+填写 OpenCLI 完整提交号、已发布的 Backend 版本及 npm 的 `dist.integrity`。
+`package.json` 表示开发中的 Backend，可以先于安装版本升级。
+CI 在 Node 22 和 24 上检查已发布组合的归档、接口与 doctor，并独立测试待发布代码。
+CI 不连接个人浏览器。
+
+开发时使用独立的相邻 OpenCLI 克隆。以下命令试装本仓库源码，不切换默认入口。
 
 ```sh
+rev=$(node -p "require('./versions.json').opencli")
 git clone https://github.com/zerone-agent/OpenCLI.git ../OpenCLI
-git -C ../OpenCLI switch --detach 17a47b99e53f8fddb535183b03fae81252b0695a
-(cd ../OpenCLI && npm ci --ignore-scripts && npm run build)
+git -C ../OpenCLI switch --detach "$rev"
+(cd ../OpenCLI && npm ci --ignore-scripts)
 npm ci --ignore-scripts
-npm run typecheck
-npm test
 cli=$(sh scripts/stage-local.sh)
-"$cli" doctor --strict
+npm run release:check
 node scripts/smoke.mjs "$cli"
 ```
-
-安装脚本把两个独立 tar 包解到同一个用户版本目录。启动器只为本次进程设置
-`OPENCLI_BACKEND_MODULE` 和 `OPENCLI_EGO_BROWSER`。doctor 只检查配置和文件，
-真实测试会访问 example.org 和 B 站两个公开接口，并核对新增任务空间已回收。
-请串行运行。确认通过后可将 `~/.local/bin/opencli` 链接到输出路径，
-保留原链接以便回退。将 `skills/ego-opencli` 复制到 `~/.agents/skills/` 即可安装 Skill。
 
 ## 使用边界
 
