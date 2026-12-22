@@ -6,7 +6,7 @@ import {
   renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -24,6 +24,33 @@ const run = (cwd, cmd, ...args) => execFileSync(cmd, args, {
 export function verifyArchive(file, integrity) {
   assert.equal('sha512-' + createHash('sha512').update(readFileSync(file)).digest('base64'), integrity,
     'Backend archive does not match versions.json');
+}
+
+const launcher = `#!/bin/sh
+set -eu
+base=$(dirname "$(realpath "$0")")
+export OPENCLI_BACKEND_MODULE="$base/node_modules/opencli-backend-ego/dist/ego.js"
+export OPENCLI_EGO_BROWSER="$base/ego-browser"
+exec "$base/node" "$base/node_modules/@jackwener/opencli/dist/src/main.js" "$@"
+`;
+const marker = '.opencli-ego-v1';
+
+export function writeLauncher(release) {
+  writeFileSync(join(release, 'opencli'), launcher, { mode: 0o755 });
+  writeFileSync(join(release, marker), basename(release), { flag: 'wx' });
+}
+
+function managedRelease(dir) {
+  const name = basename(dir);
+  const bin = join(dir, 'opencli');
+  if (!/^v1-[a-f0-9]{7}-[A-Za-z0-9]{6}$/.test(name) || !stat(dir)?.isDirectory()
+      || !stat(bin)?.isFile() || readFileSync(bin, 'utf8') !== launcher) return false;
+  const file = join(dir, marker);
+  const info = stat(file);
+  // Pre-marker installations use the same generated launcher and version directory.
+  if (!info) return stat(join(dir, provider, 'dist/ego.js'))?.isFile()
+    && stat(join(dir, 'node_modules/@jackwener/opencli/dist/src/main.js'))?.isFile();
+  return info.isFile() && readFileSync(file, 'utf8') === name;
 }
 
 function build(host, release, mode) {
@@ -53,13 +80,7 @@ function build(host, release, mode) {
   run(cli, 'npm', ...ci, '--omit=dev');
   symlinkSync(process.execPath, join(release, 'node'));
   if (mode !== '--check') symlinkSync(run(root, 'sh', '-c', 'command -v ego-browser'), join(release, 'ego-browser'));
-  writeFileSync(join(release, 'opencli'), `#!/bin/sh
-set -eu
-base=$(dirname "$(realpath "$0")")
-export OPENCLI_BACKEND_MODULE="$base/node_modules/opencli-backend-ego/dist/ego.js"
-export OPENCLI_EGO_BROWSER="$base/ego-browser"
-exec "$base/node" "$base/node_modules/@jackwener/opencli/dist/src/main.js" "$@"
-`, { mode: 0o755 });
+  writeLauncher(release);
   run(release, process.execPath, '--input-type=module', '-e',
     'import Backend from "opencli-backend-ego"; if (Backend.apiVersion !== 1) throw Error("Expected v1")');
   const doctor = JSON.parse(run(release, './opencli', 'doctor', '--strict'));
@@ -84,23 +105,27 @@ export function activate(home, release, verify) {
     if (stat(path).isSymbolicLink()) {
       const target = readlinkSync(path);
       const dir = target.slice(0, -suffix.length - 1);
-      if (dirname(dir) === base && target === join(dir, suffix)) return target;
+      if (dirname(dir) === base && target === join(dir, suffix) && managedRelease(dir)
+          && stat(target) && realpathSync(target) === join(realpathSync(dir), suffix)) return target;
     }
-    throw Error('Refusing to replace unmanaged path: ' + path);
+    throw Error('Refusing to replace unmanaged ' + (path === skill ? 'Skill' : 'launcher') + ': ' + path);
   }
   const old = previous(bin, 'opencli');
-  const keepSkill = stat(skill)?.isDirectory();
-  if (keepSkill) {
+  function inspectSkill() {
+    if (!stat(skill)?.isDirectory()) return previous(skill, skillPath);
     for (const file of ['SKILL.md', 'agents/openai.yaml']) {
-      if (!readFileSync(join(skill, file)).equals(readFileSync(join(nextSkill, file)))) {
+      const path = join(skill, file);
+      if (!stat(path)?.isFile() || !readFileSync(path).equals(readFileSync(join(nextSkill, file)))) {
         throw Error('Existing Skill differs. Back it up and move it before installing: ' + skill);
       }
     }
+    return null; // A matching standalone directory is never replaced.
   }
-  const oldSkill = keepSkill ? undefined : previous(skill, skillPath);
+  const oldSkill = inspectSkill();
+  const keepSkill = oldSkill === null;
   verify(join(release, 'opencli'));
   assert.equal(previous(bin, 'opencli'), old, 'Launcher changed during verification');
-  if (!keepSkill) assert.equal(previous(skill, skillPath), oldSkill, 'Skill changed during verification');
+  assert.equal(inspectSkill(), oldSkill, 'Skill changed during verification');
   mkdirSync(dirname(bin), { recursive: true });
   mkdirSync(dirname(skill), { recursive: true });
   if (!keepSkill) swap(skill, nextSkill);
