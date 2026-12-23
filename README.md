@@ -12,6 +12,17 @@
 适用于 macOS。准备好 Git、Node.js 22.14+（推荐 24）、npm、tar、realpath 和已启动的 Ego Lite。
 确认 `ego-browser` 在 PATH 中。首次安装和升级都可在终端执行同一条命令。
 
+> **从旧版升级前**，请检查是否依赖 `opencli plugin`。当前固定的 fork 已同步 OpenCLI 2.2.0，
+> 上游[移除了旧插件系统](https://github.com/jackwener/OpenCLI/pull/3075)。安装器保留旧文件，但新宿主不会从
+> `~/.opencli/plugins/` 加载命令。需要旧插件管理功能时请暂缓升级。
+> 对于观猹这样的独立 JS Adapter，可将可信源码目录 `clis/watcha/` 中的所有 `.js` 文件（含辅助文件）
+> 复制到新建的 `~/.opencli/clis/watcha/`，不要覆盖已有目录或复制 `node_modules`。
+> 若设置了 `OPENCLI_CONFIG_DIR`，使用该目录替代 `~/.opencli`。升级后用 `opencli list --site watcha`
+> 检查发现结果，再用 `opencli watcha product openworldcraft` 验证实际查询。后续需自行同步源码。
+
+当前安装器使用 Backend 0.1.1 归档内的 Skill，未包含仓库后续新增的双向交接和原页接续说明。
+若已独立安装新版 Skill，安装器检测到内容不同时会在切换入口前停止。请保留新版副本，避免降级。
+
 ```sh
 (
   set -e
