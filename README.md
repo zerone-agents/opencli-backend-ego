@@ -15,12 +15,9 @@
 > **从旧版升级前**，请检查是否依赖 `opencli plugin`。当前固定的 fork 已同步 OpenCLI 2.2.0，
 > 上游[移除了旧插件系统](https://github.com/jackwener/OpenCLI/pull/3075)。安装器保留旧文件，但新宿主不会从
 > `~/.opencli/plugins/` 加载命令。需要旧插件管理功能时请暂缓升级。
-> 对于观猹这样的独立 JS Adapter，可将可信源码目录 `clis/watcha/` 中的所有 `.js` 文件（含辅助文件）
-> 复制到新建的 `~/.opencli/clis/watcha/`，不要覆盖已有目录或复制 `node_modules`。
-> 若设置了 `OPENCLI_CONFIG_DIR`，使用该目录替代 `~/.opencli`。升级后用 `opencli list --site watcha`
-> 检查发现结果，再用 `opencli watcha product openworldcraft` 验证实际查询。后续需自行同步源码。
+> 自定义 JS 命令请按下方[第三方 Adapter](#第三方-adapter) 迁移。升级宿主不会自动迁移或更新这些命令。
 
-当前安装器使用 Backend 0.1.1 归档内的 Skill，未包含仓库后续新增的双向交接和原页接续说明。
+当前安装器使用 Backend 0.1.1 归档内的 Skill，未包含仓库后续新增的双向交接、原页接续和第三方 Adapter 管理说明。
 若已独立安装新版 Skill，安装器检测到内容不同时会在切换入口前停止。请保留新版副本，避免降级。
 
 ```sh
@@ -77,11 +74,39 @@ test -L "$HOME/.agents/skills/ego-opencli" && ln -sfn "/旧版本目录/node_mod
 告诉我版本、路径和回退方式。不修改其他 MCP 服务，不读取私人内容，不执行站点写操作。
 ```
 
+## 第三方 Adapter
+
+按 [OpenCLI 2.2 扩展指南](https://github.com/jackwener/OpenCLI/blob/v2.2.0/docs/zh/guide/extending-opencli.md)，
+用 Git 管理源码，把需要的站点目录软链到 `~/.opencli/clis/<site>`。若设置了 `OPENCLI_CONFIG_DIR`，
+使用该目录代替 `~/.opencli`。本地同名命令优先于内置命令，发现命令时就可能执行代码，请先审查来源。
+
+观猹的安装与升级入口见 [opencli-adapters](https://github.com/zerone-agents/opencli-adapters)。
+若仓库已有 `scripts/install.mjs`，在该仓库根目录运行 `node scripts/install.mjs watcha` 即可安装或升级。
+手动管理时，在可信的 Adapter 仓库根目录执行以下命令。已有同名入口时先检查，避免覆盖。
+
+```sh
+dir="${OPENCLI_CONFIG_DIR:-$HOME/.opencli}/clis"
+mkdir -p "$dir"
+test ! -e "$dir/watcha" && test ! -L "$dir/watcha" && ln -s "$PWD/clis/watcha" "$dir/watcha"
+```
+
+手动更新时在该仓库核对来源和本地改动，执行 `git pull --ff-only`。同一仓库下的其他软链也会看到更新。
+安装或更新后，分别检查命令注册、定义和实际只读查询。
+
+```sh
+opencli list --site watcha
+opencli adapter check watcha
+opencli watcha product openworldcraft
+```
+
+确认目标是指向该仓库的软链后，用 `opencli adapter reset watcha` 解除链接。
+对普通目录执行 reset 会删除目录及其内容。
+
 ## 兼容与开发
 
 当前验证环境为 macOS、Node 24、Ego Lite 0.6.5.39。宿主依赖
 [OpenCLI #3052](https://github.com/jackwener/OpenCLI/pull/3052) 的实验性 v1 接口。
-官方 npm 版 OpenCLI 2.1.0 缺少该入口，同一版本号不能保证兼容。
+官方 npm 版 OpenCLI 2.2.0 支持上述软链，但缺少外部后端入口，同一版本号不能保证兼容。
 后端默认导出声明 `static apiVersion = 1` 的工厂类，`src/host.ts` 复用宿主的内部实现。
 
 [versions.json](versions.json) 是安装器和 CI 的共同版本来源。更新已验证组合时，
